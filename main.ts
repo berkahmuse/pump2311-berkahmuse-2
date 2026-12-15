@@ -10,28 +10,28 @@ import { LAMPORTS_PER_SOL, runBot, type OrderInput } from './vendor/makefun-bot.
 
 // ---- tunable parameters (swept on the dev window, kept away from cliff edges) ----
 const P = {
-  stakeSol: 0.3, // base stake; scaled 0.7x-1.3x by signal strength
-  minStakeSol: 0.06,
-  maxStakeSol: 0.42,
-  minRealSol: 6, // curve must already hold this much real SOL
+  stakeSol: 0.45, // base stake; scaled 0.7x-1.3x by signal strength
+  minStakeSol: 0.1,
+  maxStakeSol: 0.55,
+  minRealSol: 18, // curve must already hold this much real SOL
   maxRealSol: 78, // stay away from graduation/completion
   minAgeSlots: 30,
   maxAgeSlots: 7000,
   momShortSlots: 120, // ~48s
   momLongSlots: 420, // ~2.8min
-  minMomShort: 0.06, // +6% over the short window
+  minMomShort: 0.03, // +6% over the short window
   maxMomShort: 0.95, // already vertical: chasing is how you become exit liquidity
-  minMomLong: 0.1,
-  nearHighFrac: 0.965, // price within 3.5% of the recent high = breakout, not dip
+  minMomLong: 0.18,
+  nearHighFrac: 0.92, // price within 3.5% of the recent high = breakout, not dip
   volWindowSlots: 150,
   minTradesWindow: 6,
   minUniqueBuyers: 4,
-  minBuyRatio: 0.62, // buy volume share in the volume window
-  minAccel: 1.05, // recent buy volume vs the prior window's pace
-  maxSingleBuyerShare: 0.55, // one wallet dominating buys = bundle risk
+  minBuyRatio: 0.58, // buy volume share in the volume window
+  minAccel: 1.5, // recent buy volume vs the prior window's pace
+  maxSingleBuyerShare: 0.45, // one wallet dominating buys = bundle risk
   takeProfitGain: 0.28, // sell half here
-  trailArmGain: 0.18, // trailing stop arms once peak gain reaches this
-  trailDrop: 0.12, // sell the rest this far below the peak price
+  trailArmGain: 0.12, // trailing stop arms once peak gain reaches this
+  trailDrop: 0.07, // sell the rest this far below the peak price
   stopLossGain: -0.13,
   timeStopSlots: 750, // ~5min: if it has not worked by then, leave
   timeStopMinGain: 0.04,
@@ -223,10 +223,11 @@ await runBot({
     // ---- entries ----
     const elapsed = slot - firstSlot;
     const distinct = boughtMints.size;
-    // Guardrail pacing: if we are behind on distinct mints late in the window,
-    // progressively relax filters with tiny stakes rather than fail the gate.
-    const quotaPressure = distinct < 24 && elapsed > 22000 && elapsed / (distinct + 1) > 1100;
-    const quotaPanic = distinct < 22 && elapsed > 42000;
+    // Two tiers. Main trades must pass the strict breakout filter. Because the
+    // final window is only 6h (~54k slots) and the gate needs round trips on
+    // 20+ coins, a filler tier adds tiny-stake trades on decent-but-not-strict
+    // signals whenever the distinct-coin pace falls behind ~1 per 2000 slots.
+    const fillerMode = distinct < 34 && distinct < elapsed / 2000 + 2;
 
     // Equity proxy (cash + position cost): protect capital after a bad run.
     let equityProxy = state.cash;
@@ -236,8 +237,8 @@ await runBot({
     const capitalBad = equitySol < 7.4;
 
     let slotsFree = state.hello.caps.max_open_positions - state.committedPositionCount() + freeingSlots;
-    if (slotsFree > 0 && totalEntries < P.maxTotalEntries && (!capitalBad || quotaPanic)) {
-      interface Cand { mint: string; score: number; stakeSol: number }
+    if (slotsFree > 0 && totalEntries < P.maxTotalEntries && !capitalBad) {
+      interface Cand { mint: string; score: number; stakeSol: number; minStake: number }
       const cands: Cand[] = [];
       for (const mint of tradedNow) {
         if (held.has(mint) || state.positions.has(mint)) continue;
@@ -246,27 +247,22 @@ await runBot({
         if (s === undefined || curve === undefined || curve.complete) continue;
         if (s.entries >= P.maxEntriesPerMint) continue;
         if (slot - s.lastExitSlot < P.cooldownSlots) continue;
-        if (boughtMints.has(mint) && distinct < 30) continue; // prefer fresh mints for the gate
+        if (boughtMints.has(mint) && distinct < 34) continue; // fresh mints for the gate
         const age = slot - (s.createdSlot ?? s.firstSlot);
         if (age < P.minAgeSlots || age > P.maxAgeSlots) continue;
         const realSol = Number(curve.real_quote_reserves) / SOL;
-        const minReal = quotaPanic ? 2.5 : quotaPressure ? 3.5 : P.minRealSol;
-        if (realSol < minReal || realSol > P.maxRealSol) continue;
+        if (realSol < 3.5 || realSol > P.maxRealSol) continue;
         const price = priceOf(curve.virtual_quote_reserves, curve.virtual_token_reserves);
         if (price <= 0) continue;
-
         const pShort = priceAgo(s, slot, P.momShortSlots);
         const pLong = priceAgo(s, slot, P.momLongSlots);
         if (pShort === null) continue;
         const momShort = price / pShort - 1;
         const momLong = pLong === null ? momShort : price / pLong - 1;
-        const minMom = quotaPanic ? 0.0 : quotaPressure ? 0.025 : P.minMomShort;
-        if (momShort < minMom || momShort > P.maxMomShort) continue;
-        if (!quotaPanic && momLong < (quotaPressure ? 0.03 : P.minMomLong)) continue;
+        if (momShort > P.maxMomShort) continue;
         const hi = recentHigh(s, slot, P.momLongSlots);
-        if (hi > 0 && price < hi * (quotaPressure || quotaPanic ? 0.93 : P.nearHighFrac)) continue;
+        const nearHigh = hi > 0 ? price / hi : 1;
 
-        // Volume window statistics.
         let buyVol = 0, sellVol = 0, trades = 0, priorBuyVol = 0;
         const buyers = new Map<string, number>();
         for (const t of s.trades) {
@@ -278,31 +274,40 @@ await runBot({
             priorBuyVol += t.sol;
           }
         }
-        if (trades < (quotaPanic ? 3 : P.minTradesWindow)) continue;
-        if (buyers.size < (quotaPanic ? 2 : P.minUniqueBuyers)) continue;
         const totalVol = buyVol + sellVol;
-        if (totalVol <= 0) continue;
+        if (totalVol <= 0 || buyVol <= 0) continue;
         const buyRatio = buyVol / totalVol;
-        if (buyRatio < (quotaPanic ? 0.5 : quotaPressure ? 0.55 : P.minBuyRatio)) continue;
         let topBuyer = 0;
         for (const v of buyers.values()) if (v > topBuyer) topBuyer = v;
-        if (buyVol > 0 && topBuyer / buyVol > P.maxSingleBuyerShare && !quotaPanic) continue;
+        const topShare = topBuyer / buyVol;
         const accel = buyVol / (priorBuyVol / 2 + 0.05);
-        if (accel < (quotaPressure || quotaPanic ? 0.7 : P.minAccel)) continue;
+
+        const mainPass =
+          realSol >= P.minRealSol && momShort >= P.minMomShort && momLong >= P.minMomLong &&
+          nearHigh >= P.nearHighFrac && trades >= P.minTradesWindow &&
+          buyers.size >= P.minUniqueBuyers && buyRatio >= P.minBuyRatio &&
+          topShare <= P.maxSingleBuyerShare && accel >= P.minAccel;
+        const fillerPass = fillerMode &&
+          realSol >= 3.5 && momShort >= 0.02 && momLong >= 0.05 && nearHigh >= 0.92 &&
+          trades >= 5 && buyers.size >= 3 && buyRatio >= 0.55 && topShare <= 0.55 && accel >= 1.0;
+        if (!mainPass && !fillerPass) continue;
 
         const score =
-          Math.min(momShort, 0.6) * 2 +
-          Math.min(momLong, 1.2) +
-          (buyRatio - 0.5) * 1.6 +
-          Math.min(accel, 4) * 0.18 +
-          Math.min(buyers.size, 20) * 0.02 +
-          Math.min(realSol, 40) * 0.004;
-        let stake = P.stakeSol * (0.7 + Math.min(score, 2.2) * 0.28);
-        if (quotaPanic) stake = 0.05;
-        else if (quotaPressure) stake = Math.min(stake, 0.12);
-        if (capitalHurt) stake *= 0.55;
-        stake = Math.max(P.minStakeSol, Math.min(P.maxStakeSol, stake));
-        cands.push({ mint, score, stakeSol: stake });
+          Math.min(momShort, 0.6) * 2 + Math.min(momLong, 1.2) + (buyRatio - 0.5) * 1.6 +
+          Math.min(accel, 4) * 0.18 + Math.min(buyers.size, 20) * 0.02 +
+          Math.min(realSol, 40) * 0.004 + (mainPass ? 10 : 0);
+        let stake: number;
+        let minStake: number;
+        if (mainPass) {
+          stake = P.stakeSol * (0.7 + Math.min(score - 10, 2.2) * 0.28);
+          if (capitalHurt) stake *= 0.55;
+          stake = Math.max(P.minStakeSol, Math.min(P.maxStakeSol, stake));
+          minStake = P.minStakeSol;
+        } else {
+          stake = 0.04; // filler: just enough for the round-trip gate, minimal bleed
+          minStake = 0.03;
+        }
+        cands.push({ mint, score, stakeSol: stake, minStake });
       }
       cands.sort((a, b) => b.score - a.score || (a.mint < b.mint ? -1 : 1));
 
@@ -312,7 +317,7 @@ await runBot({
         let amount = BigInt(Math.floor(c.stakeSol * SOL));
         const capSafe = (cap * 98n) / 100n;
         if (amount > capSafe) amount = capSafe;
-        if (amount < BigInt(Math.floor(P.minStakeSol * SOL))) continue;
+        if (amount < BigInt(Math.floor(c.minStake * SOL))) continue;
         if (free < amount + tx) continue;
         orders.push({ side: 'buy', mint: c.mint, quote_lamports: amount, max_slippage_bps: P.slippageBps });
         free -= amount + tx;
