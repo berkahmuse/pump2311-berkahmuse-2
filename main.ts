@@ -10,29 +10,29 @@ import { LAMPORTS_PER_SOL, runBot, type OrderInput } from './vendor/makefun-bot.
 
 // ---- tunable parameters (swept on the dev window, kept away from cliff edges) ----
 const P = {
-  stakeSol: 0.45, // base stake; scaled 0.7x-1.3x by signal strength
+  stakeSol: 0.6, // base stake; scaled 0.7x-1.3x by signal strength
   minStakeSol: 0.1,
-  maxStakeSol: 0.55,
-  minRealSol: 18, // curve must already hold this much real SOL
+  maxStakeSol: 0.8,
+  minRealSol: 20, // curve must already hold this much real SOL
   maxRealSol: 78, // stay away from graduation/completion
   minAgeSlots: 30,
   maxAgeSlots: 7000,
   momShortSlots: 120, // ~48s
   momLongSlots: 420, // ~2.8min
   minMomShort: 0.03, // +6% over the short window
-  maxMomShort: 0.95, // already vertical: chasing is how you become exit liquidity
-  minMomLong: 0.18,
-  nearHighFrac: 0.92, // price within 3.5% of the recent high = breakout, not dip
+  maxMomShort: 0.7, // already vertical: chasing is how you become exit liquidity
+  minMomLong: 0.4,
+  nearHighFrac: 0.9, // price within 3.5% of the recent high = breakout, not dip
   volWindowSlots: 150,
   minTradesWindow: 6,
   minUniqueBuyers: 4,
   minBuyRatio: 0.58, // buy volume share in the volume window
-  minAccel: 1.5, // recent buy volume vs the prior window's pace
+  minAccel: 2.0, // recent buy volume vs the prior window's pace
   maxSingleBuyerShare: 0.45, // one wallet dominating buys = bundle risk
-  takeProfitGain: 0.28, // sell half here
+  takeProfitGain: 0.38, // sell half here
   trailArmGain: 0.12, // trailing stop arms once peak gain reaches this
   trailDrop: 0.07, // sell the rest this far below the peak price
-  stopLossGain: -0.13,
+  stopLossGain: -0.16,
   timeStopSlots: 750, // ~5min: if it has not worked by then, leave
   timeStopMinGain: 0.04,
   maxHoldSlots: 2400,
@@ -284,12 +284,12 @@ await runBot({
 
         const mainPass =
           realSol >= P.minRealSol && momShort >= P.minMomShort && momLong >= P.minMomLong &&
-          nearHigh >= P.nearHighFrac && trades >= P.minTradesWindow &&
+          nearHigh >= P.nearHighFrac && nearHigh <= 0.995 && trades >= P.minTradesWindow &&
           buyers.size >= P.minUniqueBuyers && buyRatio >= P.minBuyRatio &&
           topShare <= P.maxSingleBuyerShare && accel >= P.minAccel;
         const fillerPass = fillerMode &&
-          realSol >= 3.5 && momShort >= 0.02 && momLong >= 0.05 && nearHigh >= 0.92 &&
-          trades >= 5 && buyers.size >= 3 && buyRatio >= 0.55 && topShare <= 0.55 && accel >= 1.0;
+          realSol >= 5 && momShort >= 0.02 && momLong >= 0.15 && nearHigh >= 0.92 &&
+          trades >= 5 && buyers.size >= 3 && buyRatio >= 0.55 && topShare <= 0.5 && accel >= 1.3;
         if (!mainPass && !fillerPass) continue;
 
         const score =
@@ -304,7 +304,7 @@ await runBot({
           stake = Math.max(P.minStakeSol, Math.min(P.maxStakeSol, stake));
           minStake = P.minStakeSol;
         } else {
-          stake = 0.04; // filler: just enough for the round-trip gate, minimal bleed
+          stake = 0.03; // filler: just enough for the round-trip gate, minimal bleed
           minStake = 0.03;
         }
         cands.push({ mint, score, stakeSol: stake, minStake });
