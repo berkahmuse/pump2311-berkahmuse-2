@@ -1,5 +1,8 @@
 # Momentum Breakout — Pump.fun 6H Paper Trading
 
+[![make.fun](https://make.fun/badge/u-tidy-panda-57-1115-pump-fun-6h-paper-trading-608f15d5.svg)](https://make.fun/c/u-tidy-panda-57-1115-pump-fun-6h-paper-trading-608f15d5)
+
+
 Entry for make.fun competition
 `u-tidy-panda-57-1115-pump-fun-6h-paper-trading-608f15d5`
 (https://make.fun/c/u-tidy-panda-57-1115-pump-fun-6h-paper-trading-608f15d5).
