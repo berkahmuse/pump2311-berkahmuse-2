@@ -11,26 +11,26 @@ with 10 SOL paper capital and at most 5 open positions.
 
 **Entry** — buy only when all of these hold at once:
 
-- The curve already holds 6–78 SOL of real reserves, so the order is small
+- The curve already holds 20–78 SOL of real reserves, so the order is small
   against liquidity and far from graduation.
-- Price is up at least +6% over ~48s and +10% over ~2.8min, but not already
-  vertical (short-window move capped), and sits within 3.5% of its recent
-  high — a breakout, not a dip or a chase.
-- Buying is accelerating: buy volume in the last ~60s beats the prior pace,
-  buys are at least 62% of volume, at least 4 distinct buyers participated,
-  and no single wallet accounts for more than 55% of buy volume (bundle veto).
+- Price is up at least +3% over ~48s and +40% over ~2.8min (a proven survivor
+  move), but not already vertical (short-window move capped at +70%), and
+  sits at 90–99.5% of its recent high — a breakout with room, not a chase.
+- Buying is accelerating: buy volume in the last ~60s is at least 2x the prior pace,
+  buys are at least 58% of volume, at least 4 distinct buyers participated,
+  and no single wallet accounts for more than 45% of buy volume (bundle veto).
 
-**Sizing** — small spread stakes (~0.3 SOL base, scaled by signal strength,
+**Sizing** — small spread stakes (~0.6 SOL base, scaled by signal strength and
 capped by the harness order cap), halved automatically if equity sags.
 
 **Exit** — sell half at +28%, trail the rest 12% below the peak once the peak
 gain reaches +18%, hard stop-loss at −13%, time-stop after ~5 minutes if the
 trade has not worked, max hold ~16 minutes, and leave stale coins.
 
-**Guardrails** — fresh mints are preferred until the distinct-mint count is
-comfortably above the 20-coin round-trip gate; if pacing falls behind late in
-the window, filters relax progressively with tiny stakes instead of failing
-the gate. Fully deterministic: no randomness, no clock, ties broken by mint.
+**Guardrails** — fresh mints are preferred, and a filler tier adds tiny
+0.03 SOL trades on decent-but-not-strict signals whenever the distinct-coin
+pace falls behind ~1 per 2000 slots, so the 20-coin round-trip gate is met
+in the 6h final window without meaningful bleed. Fully deterministic: no randomness, no clock, ties broken by mint.
 
 ## Layout
 
